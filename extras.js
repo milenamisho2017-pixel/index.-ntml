@@ -128,4 +128,108 @@
     return _fetch(u,o);
   };
   window.render();
+})();/* История на чата: пази се, но при отваряне чатът е празен */
+(function(){
+  var HK='hist', AWAY=60000, MAXS=50, MAXB=2000000;
+  function getH(){try{return JSON.parse(localStorage.getItem(HK))||[];}catch(e){return [];}}
+  function putH(h){
+    while(h.length>MAXS) h.pop();
+    var s=JSON.stringify(h);
+    while(s.length>MAXB&&h.length>1){h.pop();s=JSON.stringify(h);}
+    try{localStorage.setItem(HK,s);}catch(e){}
+  }
+  function slim(m){return {role:m.role,content:String(m.content).replace(/<svg[\s\S]*?<\/svg>/gi,'[нарисувана картина]'),img:!!m.img};}
+  function archive(){
+    if(!chat.length) return;
+    var h=getH();h.unshift({t:Date.now(),m:chat.map(slim)});putH(h);
+    chat=[];saveChat();
+  }
+  function btn(txt,fn,bg){
+    var b=document.createElement('button');b.textContent=txt;
+    b.style.cssText='border:0;border-radius:10px;padding:10px 12px;background:'+(bg||'#2f2f2f')+';color:#fff;font:inherit;font-size:14px';
+    b.onclick=fn;return b;
+  }
+  function head(title,backFn){
+    var d=document.createElement('div');
+    d.style.cssText='display:flex;align-items:center;gap:8px;padding:12px 0;position:sticky;top:0;background:#212121';
+    var bk=document.createElement('button');bk.className='ib';bk.textContent='←';bk.onclick=backFn;
+    var t=document.createElement('b');t.textContent=title;
+    d.appendChild(bk);d.appendChild(t);return d;
+  }
+  function fmtDate(ts){var d=new Date(ts);return d.toLocaleDateString('bg-BG')+' '+d.toLocaleTimeString('bg-BG',{hour:'2-digit',minute:'2-digit'});}
+
+  var P=document.createElement('div');P.id='hist';
+  P.style.cssText='position:fixed;inset:0;background:#212121;display:none;flex-direction:column;z-index:6;overflow-y:auto;padding:0 14px 24px';
+  document.body.appendChild(P);
+
+  function showList(){
+    var h=getH();P.innerHTML='';
+    P.appendChild(head('📜 История',function(){P.style.display='none';}));
+    if(!h.length){
+      var e=document.createElement('div');
+      e.style.cssText='color:#8e8e8e;text-align:center;margin-top:40px';
+      e.textContent='Още няма запазени разговори. Текущият се записва, когато затвориш приложението и го отвориш пак.';
+      P.appendChild(e);return;
+    }
+    h.forEach(function(s,i){
+      var first=(s.m.find(function(m){return m.role==='user';})||s.m[0]||{content:''}).content;
+      var row=document.createElement('div');
+      row.style.cssText='background:#2a2a2a;border-radius:12px;padding:10px 14px;margin-bottom:8px;cursor:pointer';
+      var a=document.createElement('div');a.style.cssText='font-size:12px;color:#8e8e8e';a.textContent=fmtDate(s.t)+' · '+s.m.length+' съобщ.';
+      var b=document.createElement('div');b.style.cssText='margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';b.textContent=first.slice(0,80);
+      row.appendChild(a);row.appendChild(b);row.onclick=function(){showView(i);};
+      P.appendChild(row);
+    });
+    var w=document.createElement('div');w.style.marginTop='10px';
+    w.appendChild(btn('🗑️ Изтрий цялата история',function(){
+      if(confirm('Да изтрия ли цялата история?')){localStorage.removeItem(HK);showList();}
+    },'#5a2a2a'));
+    P.appendChild(w);
+  }
+  function showView(i){
+    var s=getH()[i];if(!s){showList();return;}
+    P.innerHTML='';
+    P.appendChild(head(fmtDate(s.t),showList));
+    var bar=document.createElement('div');bar.style.cssText='display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap';
+    bar.appendChild(btn('↩️ Продължи този чат',function(){
+      if(chat.length) archive();
+      putH(getH().filter(function(x){return x.t!==s.t;}));
+      chat=s.m.map(function(m){return {role:m.role,content:m.content,img:m.img};});
+      saveChat();P.style.display='none';render();
+    }));
+    bar.appendChild(btn('🗑️ Изтрий',function(){
+      if(confirm('Да изтрия ли този разговор?')){putH(getH().filter(function(x){return x.t!==s.t;}));showList();}
+    },'#5a2a2a'));
+    P.appendChild(bar);
+    s.m.forEach(function(m){
+      var d=document.createElement('div');
+      d.style.cssText='max-width:90%;padding:9px 13px;border-radius:16px;margin-bottom:8px;white-space:pre-wrap;word-wrap:break-word;'+(m.role==='user'?'background:#303030;margin-left:auto':'color:#ececec');
+      var t=String(m.content).replace(/\[\[(карта|снимка):\s*([^\]]+)\]\]/gi,function(x,k,q){return (k.toLowerCase()==='карта'?'🗺️ карта: ':'🖼️ снимки: ')+q;});
+      if(m.role==='user') d.textContent=(m.img?'📷 ':'')+t;
+      else if(window.fmtInto) fmtInto(d,t); else d.textContent=t;
+      P.appendChild(d);
+    });
+  }
+
+  var hb=document.createElement('button');
+  hb.className='ib';hb.id='hbtn';hb.title='История';hb.textContent='📜';
+  var del=document.getElementById('del');
+  del.parentNode.insertBefore(hb,del);
+  hb.onclick=function(){showList();P.style.display='flex';};
+
+  var away=0;
+  document.addEventListener('visibilitychange',function(){
+    if(document.hidden){away=Date.now();return;}
+    var was=away;away=0;
+    if(was&&Date.now()-was>AWAY&&!busy&&chat.length){archive();render();}
+  });
+
+  var _l=window.local;
+  window.local=function(t){
+    if(/изтрий\s+(цялата\s+)?история/i.test(t)){localStorage.removeItem(HK);return 'Изтрих историята на разговорите.';}
+    return _l(t);
+  };
+
+  archive();
+  render();
 })();
